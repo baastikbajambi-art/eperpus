@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Perpustakaan Digital</title>
+  <link rel="manifest" href="manifest.json">
+  <link href="https://jsdelivr.net" rel="stylesheet">
+  <script src="https://jsdelivr.net"></script>
+</head>
+<body class="bg-light">
+
+<nav class="navbar navbar-dark bg-primary shadow-sm mb-4">
+  <div class="container">
+    <span class="navbar-brand mb-0 h1">📚 E-Perpustakaan</span>
+    <span id="statusKoneksi" class="badge bg-success">Online</span>
+  </div>
+</nav>
+
+<div class="container">
+  <!-- Form Tambah Buku -->
+  <div class="card shadow-sm mb-4">
+    <div class="card-header bg-white fw-bold">Tambah Koleksi Buku</div>
+    <div class="card-body">
+      <form id="formBuku" class="row g-2">
+        <div class="col-md-3">
+          <input type="text" id="judul" class="form-control" placeholder="Judul Buku" required>
+        </div>
+        <div class="col-md-3">
+          <input type="text" id="penulis" class="form-control" placeholder="Penulis" required>
+        </div>
+        <div class="col-md-2">
+          <input type="text" id="kategori" class="form-control" placeholder="Kategori (mis. Hukum)">
+        </div>
+        <div class="col-md-2">
+          <input type="number" id="tahun" class="form-control" placeholder="Tahun Terbit">
+        </div>
+        <div class="col-md-2">
+          <input type="url" id="link_pdf" class="form-control" placeholder="Link PDF / E-Book">
+        </div>
+        <div class="col-12 mt-2">
+          <button type="submit" class="btn btn-primary btn-sm">Simpan Buku</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Pencarian & Daftar Buku -->
+  <div class="card shadow-sm">
+    <div class="card-header bg-white d-flex justify-content-between align-items-center">
+      <span class="fw-bold">Katalog Buku</span>
+      <input type="text" id="cariBuku" class="form-control form-control-sm w-50" placeholder="Cari judul atau penulis...">
+    </div>
+    <div class="card-body table-responsive">
+      <table class="table table-hover align-middle">
+        <thead class="table-light">
+          <tr>
+            <th>Judul</th>
+            <th>Penulis</th>
+            <th>Kategori</th>
+            <th>Tahun</th>
+            <th>Aksi</th>
+          </tr>
+        </thead>
+        <tbody id="tabelBuku"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+  // 1. KONFIGURASI SUPABASE (Ganti dengan URL & Key Anda)
+  const SUPABASE_URL = 'https://uedwkvrdkutyarcpfwjz.supabase.co';
+  const SUPABASE_KEY = 'sb_publishable_0FFSAlN8cB7-eS7cKhwxVw_yk-ay_4s';
+  const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+  let dataBukuLokal = JSON.parse(localStorage.getItem('cache_buku')) || [];
+
+  // 2. CEK STATUS ONLINE / OFFLINE
+  function perbaruiStatus() {
+    const badge = document.getElementById('statusKoneksi');
+    if (navigator.onLine) {
+      badge.textContent = 'Online (Tersinkron)';
+      badge.className = 'badge bg-success';
+      sinkronkanAntreanOffline();
+      muatDataBuku();
+    } else {
+      badge.textContent = 'Offline (Mode Lokal)';
+      badge.className = 'badge bg-warning text-dark';
+      tampilkanBuku(dataBukuLokal);
+    }
+  }
+  window.addEventListener('online', perbaruiStatus);
+  window.addEventListener('offline', perbaruiStatus);
+
+  // 3. AMBIL DATA DARI SUPABASE
+  async function muatDataBuku() {
+    const { data, error } = await db.from('buku').select('*').order('id', { ascending: false });
+    if (!error && data) {
+      dataBukuLokal = data;
+      localStorage.setItem('cache_buku', JSON.stringify(data));
+      tampilkanBuku(data);
+    } else {
+      tampilkanBuku(dataBukuLokal);
+    }
+  }
+
+  // 4. TAMPILKAN KE TABEL
+  function tampilkanBuku(list) {
+    const tbody = document.getElementById('tabelBuku');
+    tbody.innerHTML = '';
+    list.forEach(item => {
+      const tombolBaca = item.link_pdf 
+        ? `<a href="${item.link_pdf}" target="_blank" class="btn btn-success btn-sm">Baca</a>` 
+        : `<span class="text-muted small">Fisik</span>`;
+      const tombolHapus = item.id 
+        ? `<button onclick="hapusBuku(${item.id})" class="btn btn-outline-danger btn-sm ms-1">Hapus</button>` 
+        : `<span class="badge bg-secondary">Menunggu Online</span>`;
+
+      tbody.innerHTML += `
+        <tr>
+          <td class="fw-semibold">${item.judul}</td>
+          <td>${item.penulis}</td>
+          <td>${item.kategori || '-'}</td>
+          <td>${item.tahun || '-'}</td>
+          <td>${tombolBaca} ${tombolHapus}</td>
+        </tr>`;
+    });
+  }
+
+  // 5. SIMPAN BUKU (BISA SAAT ONLINE MAUPUN OFFLINE)
+  document.getElementById('formBuku').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const bukuBaru = {
+      judul: document.getElementById('judul').value,
+      penulis: document.getElementById('penulis').value,
+      kategori: document.getElementById('kategori').value,
+      tahun: document.getElementById('tahun').value || null,
+      link_pdf: document.getElementById('link_pdf').value
+    };
+
+    if (navigator.onLine) {
+      await db.from('buku').insert([bukuBaru]);
+      muatDataBuku();
+    } else {
+      // Simpan ke antrean offline jika internet mati
+      let antrean = JSON.parse(localStorage.getItem('antrean_buku')) || [];
+      antrean.push(bukuBaru);
+      localStorage.setItem('antrean_buku', JSON.stringify(antrean));
+      
+      dataBukuLokal.unshift(bukuBaru);
+      localStorage.setItem('cache_buku', JSON.stringify(dataBukuLokal));
+      tampilkanBuku(dataBukuLokal);
+      alert('Internet mati. Buku disimpan di perangkat dan akan otomatis terkirim ke Supabase saat online!');
+    }
+    e.target.reset();
+  });
+
+  // 6. SINKRONISASI OTOMATIS SAAT KEMBALI ONLINE
+  async function sinkronkanAntreanOffline() {
+    let antrean = JSON.parse(localStorage.getItem('antrean_buku')) || [];
+    if (antrean.length > 0) {
+      await db.from('buku').insert(antrean);
+      localStorage.removeItem('antrean_buku');
+      muatDataBuku();
+    }
+  }
+
+  // 7. HAPUS BUKU & PENCARIAN
+  async function hapusBuku(id) {
+    if (!navigator.onLine) return alert('Hapus data hanya bisa dilakukan saat online.');
+    if (confirm('Hapus buku ini?')) {
+      await db.from('buku').delete().eq('id', id);
+      muatDataBuku();
+    }
+  }
+
+  document.getElementById('cariBuku').addEventListener('input', (e) => {
+    const kata = e.target.value.toLowerCase();
+    const hasil = dataBukuLokal.filter(b => 
+      b.judul.toLowerCase().includes(kata) || b.penulis.toLowerCase().includes(kata)
+    );
+    tampilkanBuku(hasil);
+  });
+
+  // 8. DAFTARKAN SERVICE WORKER
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js');
+  }
+
+  perbaruiStatus();
+</script>
+</body>
+</html>

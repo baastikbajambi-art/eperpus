@@ -1,0 +1,15 @@
+{
+  "name": "Perpustakaan Digital Online & Offline",
+  "short_name": "E-Perpus",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#0d6efd",
+  "icons": [
+    {
+      "src": "icon.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
